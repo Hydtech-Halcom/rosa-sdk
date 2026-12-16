@@ -1,0 +1,67 @@
+{
+  "name": "@hydtech/rosa-sdk",
+  "version": "1.2.2",
+  "description": "Zero-dependency ROSA SDK with auto-scan manifest generation",
+  "author": "PT Halcom Padang",
+  "license": "MIT",
+  "keywords": [
+    "rosa",
+    "rosa-ai",
+    "connector",
+    "sdk",
+    "api",
+    "http",
+    "json",
+    "cli",
+    "halcom"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Risfiatul20/Rosa-SDK.git",
+    "directory": "packages/node-sdk"
+  },
+  "homepage": "https://github.com/Risfiatul20/Rosa-SDK/tree/main/packages/node-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/Risfiatul20/Rosa-SDK/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "bin": {
+    "rosa-sdk": "dist/cli.js",
+    "rosa-connector": "dist/cli.js"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "bun run typecheck && bun run test && bun run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.16.5",
+    "tsup": "^8.5.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  },
+  "dependencies": {},
+  "publishConfig": {
+    "access": "public"
+  }
+}
