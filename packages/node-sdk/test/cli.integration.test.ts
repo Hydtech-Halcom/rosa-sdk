@@ -322,7 +322,7 @@ describe("rosa-sdk CLI integration", () => {
       files: string[];
     };
     expect(manifest.name).toBe("rosa-sdk");
-    expect(manifest.version).toBe("1.0.0");
+    expect(manifest.version).toBe("1.0.1");
     expect(manifest.bin).toEqual({
       "rosa-sdk": "dist/cli.js",
       "rosa-connector": "dist/cli.js",
