@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, FastAPI
 from pydantic import BaseModel
 
-from hydtech_rosa_sdk.scanner import scan_app
+from rosa_sdk.scanner import scan_app
 
 
 class Fleet(BaseModel):

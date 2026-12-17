@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..gateway import DEFAULT_BASE_PATH, RosaSDK
+from ..gateway import DEFAULT_BASE_PATH, RosaResponse, RosaSDK
 from ..manifest import ManifestError
 
 
@@ -21,7 +21,7 @@ def mount_flask(
     try:
         from flask import Response, request
     except ImportError as exc:  # pragma: no cover - exercised only without extra
-        raise ImportError("install hydtech-rosa-sdk[flask] to use mount_flask") from exc
+        raise ImportError("install rosa-sdk[flask] to use mount_flask") from exc
 
     connector = sdk
     if connector is None:
@@ -40,14 +40,24 @@ def mount_flask(
         return connector
 
     def rosa_endpoint() -> Response:
-        body = request.get_json(silent=True) if request.method.upper() == "POST" else None
-        result = active_connector().handle(
-            request.method,
-            request.path,
-            request.args.to_dict(flat=False),
-            dict(request.headers),
-            body,
-        )
+        try:
+            body = request.get_data() if request.method.upper() == "POST" else None
+            result = active_connector().handle(
+                request.method,
+                request.path,
+                request.args.to_dict(flat=False),
+                dict(request.headers),
+                body,
+            )
+        except Exception:
+            result = RosaResponse(
+                500,
+                {
+                    "error": True,
+                    "code": "INTERNAL_ERROR",
+                    "message": "Unexpected server error",
+                },
+            )
         return Response(
             json.dumps(result.body, ensure_ascii=False),
             status=result.status,

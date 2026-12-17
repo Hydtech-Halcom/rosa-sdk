@@ -48,11 +48,10 @@ function readApiKey(root: string): string {
 }
 
 function linkPackage(root: string): void {
-  const scope = join(root, "node_modules", "@hydtech");
-  mkdirSync(scope, { recursive: true });
+  mkdirSync(join(root, "node_modules"), { recursive: true });
   symlinkSync(
     packageRoot,
-    join(scope, "rosa-sdk"),
+    join(root, "node_modules", "rosa-sdk"),
     process.platform === "win32" ? "junction" : "dir",
   );
 }
@@ -309,7 +308,7 @@ describe("rosa-sdk CLI integration", () => {
 
     const endpoint = readFileSync(join(root, "rosa-server.mjs"), "utf8");
     expect(endpoint).toContain(
-      'import { createRosaConnector } from "@hydtech/rosa-sdk";',
+      'import { createRosaConnector } from "rosa-sdk";',
     );
     expect(endpoint).toContain("createServer(rosa.node())");
     expect(readFileSync(join(root, ".env"), "utf8")).toMatch(KEY_PATTERN);
@@ -322,8 +321,8 @@ describe("rosa-sdk CLI integration", () => {
       bin: Record<string, string>;
       files: string[];
     };
-    expect(manifest.name).toBe("@hydtech/rosa-sdk");
-    expect(manifest.version).toBe("1.2.2");
+    expect(manifest.name).toBe("rosa-sdk");
+    expect(manifest.version).toBe("1.0.0");
     expect(manifest.bin).toEqual({
       "rosa-sdk": "dist/cli.js",
       "rosa-connector": "dist/cli.js",
@@ -333,7 +332,7 @@ describe("rosa-sdk CLI integration", () => {
     const ignore = readFileSync(join(root, ".gitignore"), "utf8");
     expect(ignore.split(/\r?\n/)).toContain(".env");
     const guide = readFileSync(join(root, "ROSA_SDK.md"), "utf8");
-    expect(guide).toContain("@hydtech/rosa-sdk");
+    expect(guide).toContain("rosa-sdk");
     expect(guide).toContain("Go-Live Checklist");
     expect(guide).toContain("401");
     expect(output).toContain("created ROSA_SDK.md");
@@ -375,7 +374,7 @@ describe("rosa-sdk CLI integration", () => {
       "createRosaConnector",
     );
     expect(readFileSync(join(root, "ROSA_SDK.md"), "utf8")).toContain(
-      "@hydtech/rosa-sdk",
+      "rosa-sdk",
     );
     expect(readFileSync(join(root, ".env"), "utf8")).toBe(envAfter);
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(ignore);

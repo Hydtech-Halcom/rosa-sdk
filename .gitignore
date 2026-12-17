@@ -1,9 +1,12 @@
 # Environment and secrets
 .env
 .env.*
-!.env.example
 *.pem
 *.key
+.pypirc
+*.whl
+*.tar.gz
+*.tgz
 rosa.manifest.json
 
 # Python

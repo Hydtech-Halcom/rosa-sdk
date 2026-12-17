@@ -7,12 +7,19 @@ export interface RosaErrorBody {
 export class RosaError extends Error {
   readonly code: string;
   readonly status: number;
+  readonly upstreamStatus: number | undefined;
 
-  constructor(message: string, code: string = "BAD_REQUEST", status = 400) {
+  constructor(
+    message: string,
+    code: string = "BAD_REQUEST",
+    status = 400,
+    upstreamStatus?: number,
+  ) {
     super(message);
     this.name = "RosaError";
     this.code = code;
     this.status = status;
+    this.upstreamStatus = upstreamStatus;
   }
 
   static badRequest(message = "Missing or malformed parameters"): RosaError {

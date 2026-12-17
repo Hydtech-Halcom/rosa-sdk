@@ -161,16 +161,136 @@ function backendCode(status: number): string {
   if (status === 401) return "UNAUTHORIZED";
   if (status === 403) return "FORBIDDEN";
   if (status === 404) return "NOT_FOUND";
+  if (status === 405) return "BAD_REQUEST";
   if (status === 409) return "CONFIRMATION_REQUIRED";
+  if (status === 422) return "BAD_REQUEST";
   return "INTERNAL_ERROR";
 }
 
+function formatDetail(detail: unknown): string {
+  if (typeof detail === "string") return detail.trim();
+  if (Array.isArray(detail)) {
+    const parts: string[] = [];
+    for (const item of detail) {
+      if (typeof item === "string") {
+        const text = item.trim();
+        if (text) parts.push(text);
+        continue;
+      }
+      if (isRecord(item)) {
+        const message =
+          typeof item.msg === "string"
+            ? item.msg
+            : typeof item.message === "string"
+              ? item.message
+              : "";
+        if (message.trim()) {
+          const location = Array.isArray(item.loc)
+            ? item.loc.map(String).join(".")
+            : typeof item.loc === "string"
+              ? item.loc
+              : "";
+          parts.push(location ? `${location}: ${message}` : message);
+        } else {
+          const serialized = JSON.stringify(item);
+          if (serialized) parts.push(serialized);
+        }
+        continue;
+      }
+      if (item !== null && item !== undefined) parts.push(String(item));
+    }
+    return parts.join("; ");
+  }
+  if (isRecord(detail)) {
+    const message =
+      typeof detail.msg === "string"
+        ? detail.msg
+        : typeof detail.message === "string"
+          ? detail.message
+          : "";
+    if (message.trim()) return message;
+    const serialized = JSON.stringify(detail);
+    return serialized === "{}" ? "" : serialized;
+  }
+  return "";
+}
+
+function searchFields(
+  rows: Array<Record<string, unknown>>,
+  columns?: string[],
+): string[] {
+  const schema =
+    columns && columns.length > 0
+      ? columns
+      : [...new Set(rows.flatMap((row) => Object.keys(row)))];
+  const primary = ["name", "code", "location"].filter((field) =>
+    schema.includes(field),
+  );
+  if (primary.length > 0) return primary;
+  const stringFields = schema.filter((field) =>
+    rows.some((row) => typeof row[field] === "string"),
+  );
+  if (stringFields.length > 0) return stringFields;
+  return ["description", "title"].filter((field) => schema.includes(field));
+}
+
+function matchesQuery(
+  row: Record<string, unknown>,
+  q: string,
+  fields: string[],
+): boolean {
+  const needle = q.toLowerCase();
+  return fields.some((field) => {
+    const value = row[field];
+    return typeof value === "string" && value.toLowerCase().includes(needle);
+  });
+}
+
+function hasValue(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== "";
+}
+
+function resolvePathValue(
+  payload: Record<string, unknown>,
+  key: string,
+): { value: unknown; sourceKey?: string } | null {
+  const candidates = [key];
+  if (key !== "id" && key.endsWith("_id")) {
+    candidates.push(`${key.slice(0, -3)}Id`);
+  }
+  candidates.push("id");
+  for (const candidate of candidates) {
+    if (hasValue(payload[candidate])) {
+      return { value: payload[candidate], sourceKey: candidate };
+    }
+    for (const containerName of ["payload", "data", "params"]) {
+      const container = payload[containerName];
+      if (isRecord(container) && hasValue(container[candidate])) {
+        return { value: container[candidate] };
+      }
+    }
+  }
+  return null;
+}
+
 function backendError(status: number, payload: unknown): RosaError {
-  const message =
-    isRecord(payload) && typeof payload.message === "string"
-      ? payload.message
-      : `Backend request failed with HTTP ${status}`;
-  return new RosaError(message, backendCode(status), status);
+  let message = `Backend request failed with HTTP ${status}`;
+  if (isRecord(payload)) {
+    for (const candidate of [payload.message, payload.detail]) {
+      const formatted = formatDetail(candidate);
+      if (formatted) {
+        message = formatted;
+        break;
+      }
+    }
+  }
+  const normalizedStatus = status === 422 ? 400 : status;
+  return new RosaError(
+    message,
+    backendCode(status),
+    normalizedStatus,
+    status,
+  );
 }
 
 export function createRosaFromManifest(
@@ -234,8 +354,8 @@ export function createRosaFromManifest(
     const params = new URLSearchParams();
     if (query.id !== undefined && table.itemPath) {
       path = table.itemPath.replace(
-        /:([A-Za-z_][A-Za-z0-9_]*)/g,
-        encodeURIComponent(query.id),
+        /\{([A-Za-z_][A-Za-z0-9_]*)\}|:([A-Za-z_][A-Za-z0-9_]*)/g,
+        () => encodeURIComponent(query.id ?? ""),
       );
     } else {
       if (query.id !== undefined) params.set("id", query.id);
@@ -245,11 +365,47 @@ export function createRosaFromManifest(
     }
     const url = new URL(endpoint(path));
     for (const [name, value] of params) url.searchParams.set(name, value);
-    const payload = await requestJson(url.toString(), {
-      method: "GET",
-      headers: headers(false),
-    });
-    return normalizePayload(payload);
+    let payload: unknown;
+    try {
+      payload = await requestJson(url.toString(), {
+        method: "GET",
+        headers: headers(false),
+      });
+    } catch (error) {
+      if (
+        query.id !== undefined &&
+        error instanceof RosaError &&
+        error.upstreamStatus === 422
+      ) {
+        throw RosaError.notFound("Entry not found");
+      }
+      throw error;
+    }
+    const page = normalizePayload(payload);
+    if (query.id !== undefined) return page;
+
+    let rows = page.rows;
+    let total = page.total;
+    const fields = searchFields(rows, table.columns);
+    let localSearch = false;
+    const q = query.q;
+    if (q !== undefined && fields.length > 0) {
+      const flags = rows.map((row) => matchesQuery(row, q, fields));
+      if (flags.some((matched) => !matched)) {
+        rows = rows.filter((_, index) => flags[index] === true);
+        total = rows.length;
+        localSearch = true;
+      }
+    }
+    if (localSearch) {
+      const start = (query.page - 1) * query.pageSize;
+      rows = rows.slice(start, start + query.pageSize);
+    } else if (rows.length > query.pageSize) {
+      total = rows.length;
+      const start = (query.page - 1) * query.pageSize;
+      rows = rows.slice(start, start + query.pageSize);
+    }
+    return { rows, total };
   }
 
   const tables: RosaTableDefinition[] = manifest.tables.map((table) => {
@@ -280,21 +436,40 @@ export function createRosaFromManifest(
       ? { requiresConfirmation: true }
       : {}),
     handler: async (payload) => {
-      const consumed = new Set<string>(["action", "target", "confirmed"]);
+      const consumed = new Set<string>(["action", "target"]);
+      const missing: string[] = [];
       const path = action.path.replace(
-        /:([A-Za-z_][A-Za-z0-9_]*)/g,
-        (_match, key: string) => {
-          const value = payload[key];
-          if (value === undefined || value === null || value === "") {
-            throw RosaError.badRequest(`Missing path parameter: ${key}`);
+        /\{([A-Za-z_][A-Za-z0-9_]*)\}|:([A-Za-z_][A-Za-z0-9_]*)/g,
+        (_match, braced: string | undefined, colon: string | undefined) => {
+          const key = braced ?? colon ?? "";
+          const resolved = resolvePathValue(payload, key);
+          if (resolved === null) {
+            missing.push(key);
+            return "";
           }
-          consumed.add(key);
-          return encodeURIComponent(String(value));
+          if (resolved.sourceKey !== undefined) consumed.add(resolved.sourceKey);
+          return encodeURIComponent(String(resolved.value));
         },
       );
+      if (missing.length > 0) {
+        throw RosaError.badRequest(`Missing path parameter: ${missing[0]}`);
+      }
       const body: Record<string, unknown> = {};
+      if (isRecord(payload.data)) {
+        for (const [key, value] of Object.entries(payload.data)) {
+          if (
+            key === "action" ||
+            key === "target" ||
+            consumed.has(key)
+          ) {
+            continue;
+          }
+          body[key] = value;
+        }
+      }
       for (const [key, value] of Object.entries(payload)) {
-        if (!consumed.has(key)) body[key] = value;
+        if (consumed.has(key) || key === "data") continue;
+        body[key] = value;
       }
       const hasBody = action.method !== "DELETE";
       return requestJson(endpoint(path), {

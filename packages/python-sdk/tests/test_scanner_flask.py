@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from flask import Blueprint, Flask
 
-from hydtech_rosa_sdk.scanner import scan_app
+from rosa_sdk.scanner import scan_app
 
 
 def build_app() -> Flask:

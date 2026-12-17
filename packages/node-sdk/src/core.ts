@@ -145,11 +145,35 @@ function matchesId(row: Record<string, unknown>, id: string): boolean {
   return String(row.id) === id || String(row.code) === id;
 }
 
-function matchesQuery(row: Record<string, unknown>, q: string): boolean {
-  const needle = q.toLowerCase();
-  return Object.values(row).some(
-    (value) => typeof value === "string" && value.toLowerCase().includes(needle),
+function searchFields(
+  rows: Array<Record<string, unknown>>,
+  columns?: string[],
+): string[] {
+  const schema =
+    columns && columns.length > 0
+      ? columns
+      : [...new Set(rows.flatMap((row) => Object.keys(row)))];
+  const primary = ["name", "code", "location"].filter((field) =>
+    schema.includes(field),
   );
+  if (primary.length > 0) return primary;
+  const stringFields = schema.filter((field) =>
+    rows.some((row) => typeof row[field] === "string"),
+  );
+  if (stringFields.length > 0) return stringFields;
+  return ["description", "title"].filter((field) => schema.includes(field));
+}
+
+function matchesQuery(
+  row: Record<string, unknown>,
+  q: string,
+  fields: string[],
+): boolean {
+  const needle = q.toLowerCase();
+  return fields.some((field) => {
+    const value = row[field];
+    return typeof value === "string" && value.toLowerCase().includes(needle);
+  });
 }
 
 function orderRow(
@@ -192,19 +216,13 @@ export function createRosaConnector(
         name,
         description,
       })),
-      ...(config.monitoredAssets === undefined
-        ? {}
-        : { monitoredAssets: config.monitoredAssets }),
-      ...(actions.length === 0
-        ? {}
-        : {
-            actions: actions.map(({ name, target, label, description }) => ({
-              name,
-              target,
-              label,
-              description,
-            })),
-          }),
+      monitoredAssets: config.monitoredAssets ?? [],
+      actions: actions.map(({ name, target, label, description }) => ({
+        name,
+        target,
+        label,
+        description,
+      })),
     };
   }
 
@@ -231,16 +249,35 @@ export function createRosaConnector(
     let matched: Array<Record<string, unknown>>;
     let total: number;
     if (Array.isArray(result)) {
-      matched = result
-        .filter(isPlainObject)
-        .filter((row) => id === undefined || matchesId(row, id))
-        .filter((row) => q === undefined || matchesQuery(row, q));
+      const sourceRows = result.filter(isPlainObject);
+      const fields = searchFields(sourceRows, table.columns);
+      const idFiltered = sourceRows.filter(
+        (row) => id === undefined || matchesId(row, id),
+      );
+      matched = idFiltered.filter(
+        (row) => q === undefined || matchesQuery(row, q, fields),
+      );
       total = matched.length;
       rows = matched.slice((page - 1) * pageSize, page * pageSize);
     } else {
       rows = result.rows.filter(isPlainObject);
-      matched = rows;
       total = Number.isFinite(result.total) ? result.total : 0;
+      if (id === undefined) {
+        const fields = searchFields(rows, table.columns);
+        const qFallback =
+          q !== undefined &&
+          fields.length > 0 &&
+          rows.some((row) => !matchesQuery(row, q, fields));
+        if (qFallback) {
+          rows = rows.filter((row) => matchesQuery(row, q ?? "", fields));
+          total = rows.length;
+        }
+        if (qFallback || rows.length > pageSize) {
+          if (!qFallback) total = rows.length;
+          rows = rows.slice((page - 1) * pageSize, page * pageSize);
+        }
+      }
+      matched = rows;
     }
 
     if (id !== undefined) {
@@ -266,8 +303,14 @@ export function createRosaConnector(
   }
 
   async function handleGet(params: URLSearchParams): Promise<RosaResponse> {
-    const tableName = params.get("table")?.trim();
-    if (!tableName) return jsonResponse(200, systemContext());
+    const rawTable = params.get("table");
+    const tableName = rawTable?.trim();
+    if (!tableName) {
+      if (rawTable !== null || params.size > 0) {
+        throw RosaError.badRequest("Field 'table' is required");
+      }
+      return jsonResponse(200, systemContext());
+    }
 
     const table = config.tables.find((entry) => entry.name === tableName);
     if (!table) throw RosaError.notFound(`Unknown table: ${tableName}`);
@@ -288,6 +331,13 @@ export function createRosaConnector(
       throw RosaError.badRequest(
         "Field 'scheduledAt' must be an ISO 8601 date-time with timezone",
       );
+    }
+    if (
+      payload.data !== undefined &&
+      payload.data !== null &&
+      !isPlainObject(payload.data)
+    ) {
+      throw RosaError.badRequest("Field 'data' must be a JSON object");
     }
 
     const request = { ...payload, action, target } as RosaActionPayload;

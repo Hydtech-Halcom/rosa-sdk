@@ -6,8 +6,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient as FastAPITestClient
 
-from hydtech_rosa_sdk.cli import init_project, main
-from hydtech_rosa_sdk.config import read_env
+from rosa_sdk.cli import init_project, main
+from rosa_sdk.config import read_env
 
 FASTAPI_APP = '''from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -87,7 +87,7 @@ def test_cli_init_fastapi_bom_env_patch_and_catchall(monkeypatch, tmp_path: Path
     assert env["ROSA_API_KEY"].startswith("rosa_")
 
     source = entry.read_text(encoding="utf-8")
-    assert "from hydtech_rosa_sdk import mount_fastapi" in source
+    assert "from rosa_sdk import mount_fastapi" in source
     assert source.index("mount_fastapi(app)") < source.index('@app.get("/{path:path}")')
 
     for path in (entry, tmp_path / ".env", tmp_path / "rosa.manifest.json"):
@@ -138,7 +138,7 @@ def test_cli_init_flask_bom_env_patch_and_catchall(monkeypatch, tmp_path: Path) 
 
 
 ALREADY_MOUNTED_FASTAPI = '''from fastapi import FastAPI
-from hydtech_rosa_sdk import mount_fastapi
+from rosa_sdk import mount_fastapi
 
 app = FastAPI(title="Mounted API")
 mount_fastapi(app)
@@ -177,3 +177,29 @@ def test_cli_entrypoint_command(monkeypatch, tmp_path: Path) -> None:
     assert main(["init", "--app", "main:app"]) == 0
     assert (tmp_path / "rosa.manifest.json").exists()
     assert read_env(tmp_path / ".env")["ROSA_API_KEY"].startswith("rosa_")
+
+
+def test_adapters_return_error_envelope_when_manifest_missing(monkeypatch, tmp_path: Path) -> None:
+    from fastapi import FastAPI
+    from flask import Flask
+
+    from rosa_sdk import mount_fastapi, mount_flask
+
+    monkeypatch.chdir(tmp_path)
+    expected = {
+        "error": True,
+        "code": "INTERNAL_ERROR",
+        "message": "Unexpected server error",
+    }
+
+    fastapi_app = FastAPI()
+    mount_fastapi(fastapi_app)
+    fastapi_response = FastAPITestClient(fastapi_app, raise_server_exceptions=False).get("/rosa")
+    assert fastapi_response.status_code == 500
+    assert fastapi_response.json() == expected
+
+    flask_app = Flask(__name__)
+    mount_flask(flask_app)
+    flask_response = flask_app.test_client().get("/rosa")
+    assert flask_response.status_code == 500
+    assert flask_response.get_json() == expected

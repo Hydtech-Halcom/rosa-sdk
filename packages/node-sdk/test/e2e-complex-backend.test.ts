@@ -47,11 +47,10 @@ function write(root: string, path: string, content: string): void {
 }
 
 function linkPackage(root: string): void {
-  const scope = join(root, "node_modules", "@hydtech");
-  mkdirSync(scope, { recursive: true });
+  mkdirSync(join(root, "node_modules"), { recursive: true });
   symlinkSync(
     packageRoot,
-    join(scope, "rosa-sdk"),
+    join(root, "node_modules", "rosa-sdk"),
     process.platform === "win32" ? "junction" : "dir",
   );
 }

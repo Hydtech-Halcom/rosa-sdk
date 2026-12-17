@@ -33,8 +33,8 @@ export interface RosaContextResponse {
   systemName: string;
   systemDescription: string;
   tables: RosaTableSummary[];
-  monitoredAssets?: string[];
-  actions?: RosaActionSummary[];
+  monitoredAssets: string[];
+  actions: RosaActionSummary[];
 }
 
 export interface RosaTableQuery {

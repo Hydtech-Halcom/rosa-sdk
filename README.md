@@ -1,20 +1,20 @@
-# Rosa-SDK
+# rosa-sdk
 
-Zero-Touch connectors that connect backend applications to ROSA AI by PT Halcom Padang. Each SDK validates `x-api-key`, exposes the `/rosa` protocol, auto-detects tables and actions, and generates `rosa.manifest.json` from existing routes.
+Zero-Touch connectors that connect backend applications to ROSA AI by Halcom Padang. Each SDK validates `x-api-key`, exposes the `/rosa` protocol, auto-detects tables and actions, and generates `rosa.manifest.json` from existing routes.
 
 ## Packages
 
 | Package | Ecosystem | Frameworks | Path |
 | --- | --- | --- | --- |
-| [`@hydtech/rosa-sdk`](packages/node-sdk) | Node.js 20+ (npm) | Express, Fastify, NestJS, plain HTTP/JSON | `packages/node-sdk` |
-| [`hydtech-rosa-sdk`](packages/python-sdk) | Python 3.9+ (PyPI) | FastAPI, Flask | `packages/python-sdk` |
+| [`rosa-sdk`](packages/node-sdk) | Node.js 20+ (npm) | Express, Fastify, NestJS, plain HTTP/JSON | `packages/node-sdk` |
+| [`rosa-sdk`](packages/python-sdk) | Python 3.9+ (PyPI) | FastAPI, Flask | `packages/python-sdk` |
 
 ## Quickstart
 
 ### Node.js
 
 ```bash
-npm install @hydtech/rosa-sdk
+npm install rosa-sdk
 npx rosa-sdk init
 ```
 
@@ -25,20 +25,20 @@ See [`packages/node-sdk/README.md`](packages/node-sdk/README.md) for adapters, g
 ### Python
 
 ```bash
-pip install hydtech-rosa-sdk
+pip install rosa-sdk
 rosa-sdk init --app main:app
 ```
 
 Or install framework extras:
 
 ```bash
-pip install "hydtech-rosa-sdk[fastapi]"
-pip install "hydtech-rosa-sdk[flask]"
+pip install "rosa-sdk[fastapi]"
+pip install "rosa-sdk[flask]"
 ```
 
 ```python
 from fastapi import FastAPI
-from hydtech_rosa_sdk import mount_fastapi
+from rosa_sdk import mount_fastapi
 
 app = FastAPI()
 mount_fastapi(app)
@@ -86,18 +86,17 @@ All errors use the standard envelope:
 Node.js SDK (from `packages/node-sdk`):
 
 ```bash
-bun install
-bun run typecheck
-bun run test
-bun run build
+npm ci
+npm run typecheck
+npm test
+npm run build
 ```
 
 Python SDK (from `packages/python-sdk`):
 
 ```bash
-uv venv --python 3.11
-uv pip install -e ".[dev]"
-pytest
+python -m pip install -e ".[dev]"
+python -m pytest
 python -m build
 ```
 

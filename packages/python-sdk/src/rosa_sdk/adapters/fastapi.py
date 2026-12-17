@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..gateway import DEFAULT_BASE_PATH, RosaSDK
+from ..gateway import DEFAULT_BASE_PATH, RosaResponse, RosaSDK
 from ..manifest import ManifestError
 
 
@@ -24,7 +24,7 @@ def mount_fastapi(
         from fastapi import APIRouter, Request
         from fastapi.responses import JSONResponse
     except ImportError as exc:  # pragma: no cover - exercised only without extra
-        raise ImportError("install hydtech-rosa-sdk[fastapi] to use mount_fastapi") from exc
+        raise ImportError("install rosa-sdk[fastapi] to use mount_fastapi") from exc
 
     connector = sdk
     if connector is None:
@@ -44,23 +44,33 @@ def mount_fastapi(
         return connector
 
     async def rosa_endpoint(request: Request) -> JSONResponse:
-        body = await request.body() if request.method.upper() == "POST" else None
-        query: dict[str, Any] = {}
-        for key, value in request.query_params.multi_items():
-            existing = query.get(key)
-            if existing is None:
-                query[key] = value
-            elif isinstance(existing, list):
-                existing.append(value)
-            else:
-                query[key] = [existing, value]
-        result = await active_connector().handle_async(
-            request.method,
-            request.url.path,
-            query,
-            dict(request.headers),
-            body,
-        )
+        try:
+            body = await request.body() if request.method.upper() == "POST" else None
+            query: dict[str, Any] = {}
+            for key, value in request.query_params.multi_items():
+                existing = query.get(key)
+                if existing is None:
+                    query[key] = value
+                elif isinstance(existing, list):
+                    existing.append(value)
+                else:
+                    query[key] = [existing, value]
+            result = await active_connector().handle_async(
+                request.method,
+                request.url.path,
+                query,
+                dict(request.headers),
+                body,
+            )
+        except Exception:
+            result = RosaResponse(
+                500,
+                {
+                    "error": True,
+                    "code": "INTERNAL_ERROR",
+                    "message": "Unexpected server error",
+                },
+            )
         return JSONResponse(result.body, status_code=result.status)
 
     # `from __future__ import annotations` stores annotations as strings and the

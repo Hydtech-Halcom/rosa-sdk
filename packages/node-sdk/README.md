@@ -1,11 +1,11 @@
-# @hydtech/rosa-sdk
+# rosa-sdk
 
 Zero-dependency, framework-agnostic SDK for connecting HTTP/JSON systems to
-ROSA AI by PT Halcom Padang. It handles `x-api-key` validation, system context,
+ROSA AI by Halcom Padang. It handles `x-api-key` validation, system context,
 table queries, actions, pagination, confirmations, `scheduledAt` validation, and
 standard error envelopes.
 
-Version 1.2 adds Zero-Touch Integration: `init` detects the server port and
+Version 1.0 includes Zero-Touch Integration: `init` detects the server port and
 internal token, writes `.env`, and mounts `/rosa` into a detected Express
 entrypoint. The generated runtime loads `.env` automatically, so the client
 server keeps starting with its normal command.
@@ -17,7 +17,7 @@ Node 20+.
 ### 1. Install
 
 ```bash
-npm install @hydtech/rosa-sdk
+npm install rosa-sdk
 ```
 
 ### 2. Initialize
@@ -133,7 +133,7 @@ Generated endpoints use `createRosaFromManifest`:
 ```ts
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createRosaFromManifest } from "@hydtech/rosa-sdk";
+import { createRosaFromManifest } from "rosa-sdk";
 
 const manifest = JSON.parse(
   readFileSync(join(process.cwd(), "rosa.manifest.json"), "utf8"),
@@ -176,7 +176,7 @@ payload; the remaining payload is sent as JSON for `POST`, `PUT`, and `PATCH`.
 The original API remains available:
 
 ```ts
-import { createRosaConnector } from "@hydtech/rosa-sdk";
+import { createRosaConnector } from "rosa-sdk";
 
 export const rosa = createRosaConnector({
   apiKey: process.env.ROSA_API_KEY ?? "",
@@ -312,4 +312,4 @@ Errors always use `{ "error": true, "code": "...", "message": "..." }`:
 
 ## License
 
-MIT © 2026 PT Halcom Padang
+MIT © 2026 Halcom Padang

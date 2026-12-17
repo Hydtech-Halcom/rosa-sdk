@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import {
   RosaError,
   createRosaConnector,
+  createRosaFromManifest,
   type RosaActionPayload,
   type RosaConnector,
   type RosaExpressResponse,
@@ -546,6 +547,18 @@ describe("ROSA connector — go-live checklist", () => {
     const badTarget = await post(rosa, { action: "toggle", target: 42 });
     expect(badTarget.status).toBe(400);
 
+    const badData = await post(rosa, {
+      action: "toggle",
+      target: "device",
+      data: "not-an-object",
+    });
+    expect(badData.status).toBe(400);
+    expect(badData.body).toEqual({
+      error: true,
+      code: "BAD_REQUEST",
+      message: "Field 'data' must be a JSON object",
+    });
+
     const forbidden = await post(rosa, { action: "lock", target: "device" });
     expect(forbidden.status).toBe(403);
     expect(forbidden.body).toEqual({
@@ -765,8 +778,18 @@ describe("ROSA connector — configuration edges", () => {
 
     const context = await call(rosa, "GET", "/api/rosa", { key: "k" });
     expect(context.status).toBe(200);
-    expect(context.body).not.toHaveProperty("monitoredAssets");
-    expect(context.body).not.toHaveProperty("actions");
+    expect(context.body).toMatchObject({
+      monitoredAssets: [],
+      actions: [],
+    });
+
+    const missingTable = await call(rosa, "GET", "/api/rosa?page=1", { key: "k" });
+    expect(missingTable.status).toBe(400);
+    expect(missingTable.body).toEqual({
+      error: true,
+      code: "BAD_REQUEST",
+      message: "Field 'table' is required",
+    });
 
     const rows = await call(rosa, "GET", "/api/rosa?table=items", { key: "k" });
     expect(rows.body).toMatchObject({
@@ -825,5 +848,337 @@ describe("ROSA connector — configuration edges", () => {
     const res = await post(rosa, { action: "run", target: "job" }, "k");
     expect(res.status).toBe(500);
     expect(seen).toHaveLength(1);
+  });
+
+  it("manifest actions resolve path params from id, data, and nested payloads", async () => {
+    const requests: Array<{ url: string; body: unknown }> = [];
+    const rosa = createRosaFromManifest(
+      {
+        systemName: "Manifest",
+        systemDescription: "Manifest runtime",
+        tables: [
+          {
+            name: "shipments",
+            description: "Shipments",
+            path: "/api/v1/shipments",
+            itemPath: "/api/v1/shipments/{shipment_id}",
+          },
+        ],
+        actions: [
+          {
+            name: "note",
+            target: "shipments",
+            label: "Note",
+            description: "Add note",
+            method: "POST",
+            path: "/api/v1/shipments/{shipment_id}/note",
+            requiresConfirmation: true,
+          },
+        ],
+      },
+      {
+        apiKey: "k",
+        baseUrl: "http://backend.local",
+        fetchImpl: (async (input, init) => {
+          requests.push({
+            url: String(input),
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          });
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }) as typeof fetch,
+      },
+    );
+
+    const blocked = await post(
+      rosa,
+      {
+        action: "note",
+        target: "shipments",
+        payload: { id: "SHP-1", text: "cold" },
+        extra: "kept",
+      },
+      "k",
+    );
+    expect(blocked.status).toBe(409);
+    expect(requests).toHaveLength(0);
+
+    const res = await post(
+      rosa,
+      {
+        action: "note",
+        target: "shipments",
+        payload: { id: "SHP-1", text: "cold" },
+        extra: "kept",
+        confirmed: true,
+      },
+      "k",
+    );
+    expect(res.status).toBe(200);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url).toBe("http://backend.local/api/v1/shipments/SHP-1/note");
+    expect(requests[0]?.body).toEqual({
+      payload: { id: "SHP-1", text: "cold" },
+      extra: "kept",
+      confirmed: true,
+    });
+  });
+});
+
+describe("ROSA manifest proxy fallbacks", () => {
+  const transactions = [
+    { id: 1, description: "Penjualan A", amount: 100 },
+    { id: 2, description: "Pembelian", amount: 200 },
+    { id: 3, description: "Penjualan B", amount: 300 },
+    { id: 4, title: "Penjualan C", amount: 400 },
+    { id: 5, description: "Lain", amount: 500 },
+  ];
+  const manifest = {
+    systemName: "Transactions",
+    systemDescription: "Transactions API",
+    tables: [
+      {
+        name: "transactions",
+        description: "Transactions",
+        path: "/api/v1/transactions",
+        itemPath: "/api/v1/transactions/{id}",
+        columns: ["id", "description", "title", "amount"],
+      },
+    ],
+    actions: [
+      {
+        name: "create",
+        target: "transactions",
+        label: "Create Transaction",
+        description: "Create",
+        method: "POST" as const,
+        path: "/api/v1/transactions",
+      },
+      {
+        name: "update",
+        target: "transactions",
+        label: "Update Transaction",
+        description: "Update",
+        method: "PUT" as const,
+        path: "/api/v1/transactions/{id}",
+      },
+    ],
+  };
+
+  it("core q search falls back to string columns when name/code/location are absent", async () => {
+    const rosa = createRosaConnector({
+      apiKey: "k",
+      systemName: "Sales",
+      systemDescription: "Sales records",
+      tables: [
+        {
+          name: "sales",
+          description: "Sales",
+          columns: ["id", "description", "title"],
+          query: () => [
+            { id: 1, description: "Penjualan Produk" },
+            { id: 2, description: "Pembelian Bahan" },
+            { id: 3, title: "Penjualan Jasa" },
+          ],
+        },
+      ],
+    });
+    const res = await call(rosa, "GET", "/rosa?table=sales&q=penjualan", {
+      key: "k",
+    });
+    expect(res.status).toBe(200);
+    expect(
+      (res.body as { rows: Array<{ id: number }> }).rows.map((row) => row.id),
+    ).toEqual([1, 3]);
+    expect(res.body).toMatchObject({ total: 2, totalPages: 1 });
+  });
+
+  it("manifest filters q and paginates locally when upstream ignores them", async () => {
+    const rosa = createRosaFromManifest(manifest, {
+      apiKey: "k",
+      baseUrl: "http://backend.local",
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({ data: transactions, total: transactions.length }),
+          { status: 200 },
+        )) as typeof fetch,
+    });
+
+    const searched = await call(
+      rosa,
+      "GET",
+      "/rosa?table=transactions&q=penjualan&pageSize=1&page=2",
+      { key: "k" },
+    );
+    expect(searched.status).toBe(200);
+    expect(searched.body).toMatchObject({
+      total: 3,
+      page: 2,
+      pageSize: 1,
+      totalPages: 3,
+    });
+    expect(
+      (searched.body as { rows: Array<{ id: number }> }).rows.map(
+        (row) => row.id,
+      ),
+    ).toEqual([3]);
+
+    const paged = await call(
+      rosa,
+      "GET",
+      "/rosa?table=transactions&page=2&pageSize=2",
+      { key: "k" },
+    );
+    expect(paged.status).toBe(200);
+    expect(paged.body).toMatchObject({
+      total: 5,
+      page: 2,
+      pageSize: 2,
+      totalPages: 3,
+    });
+    expect(
+      (paged.body as { rows: Array<{ id: number }> }).rows.map(
+        (row) => row.id,
+      ),
+    ).toEqual([3, 4]);
+  });
+
+  it("manifest maps lookup 422 to 404 and action 422 to 400 using detail", async () => {
+    const rosa = createRosaFromManifest(manifest, {
+      apiKey: "k",
+      baseUrl: "http://backend.local",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/api/v1/transactions/TIDAK-ADA")) {
+          return new Response(
+            JSON.stringify({
+              detail: [
+                {
+                  type: "int_parsing",
+                  loc: ["path", "id"],
+                  msg: "Input should be a valid integer",
+                },
+              ],
+            }),
+            { status: 422 },
+          );
+        }
+        if (url.endsWith("/api/v1/transactions") && init?.method === "POST") {
+          return new Response(
+            JSON.stringify({
+              detail: [
+                {
+                  type: "missing",
+                  loc: ["body", "description"],
+                  msg: "Field required",
+                },
+              ],
+            }),
+            { status: 422 },
+          );
+        }
+        return new Response(JSON.stringify({ detail: "Invalid query" }), {
+          status: 400,
+        });
+      }) as typeof fetch,
+    });
+
+    const lookup = await call(
+      rosa,
+      "GET",
+      "/rosa?table=transactions&id=TIDAK-ADA",
+      { key: "k" },
+    );
+    expect(lookup.status).toBe(404);
+    expect(lookup.body).toEqual({
+      error: true,
+      code: "NOT_FOUND",
+      message: "Entry not found",
+    });
+
+    const action = await post(
+      rosa,
+      {
+        action: "create",
+        target: "transactions",
+        data: { amount: 1000 },
+      },
+      "k",
+    );
+    expect(action.status).toBe(400);
+    expect(action.body).toEqual({
+      error: true,
+      code: "BAD_REQUEST",
+      message: "body.description: Field required",
+    });
+
+    const listed = await call(rosa, "GET", "/rosa?table=transactions", {
+      key: "k",
+    });
+    expect(listed.status).toBe(400);
+    expect(listed.body).toEqual({
+      error: true,
+      code: "BAD_REQUEST",
+      message: "Invalid query",
+    });
+  });
+
+  it("manifest action unwraps nested data and merges extras", async () => {
+    const requests: Array<{ url: string; body: unknown }> = [];
+    const rosa = createRosaFromManifest(manifest, {
+      apiKey: "k",
+      baseUrl: "http://backend.local",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push({
+          url: String(input),
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    const created = await post(
+      rosa,
+      {
+        action: "create",
+        target: "transactions",
+        data: { description: "Penjualan", amount: 1000 },
+        currency: "IDR",
+        confirmed: true,
+      },
+      "k",
+    );
+    const updated = await post(
+      rosa,
+      {
+        action: "update",
+        target: "transactions",
+        id: "1",
+        data: { description: "Updated", amount: 2000 },
+        currency: "IDR",
+      },
+      "k",
+    );
+
+    expect(created.status).toBe(200);
+    expect(updated.status).toBe(200);
+    expect(requests).toEqual([
+      {
+        url: "http://backend.local/api/v1/transactions",
+        body: {
+          description: "Penjualan",
+          amount: 1000,
+          currency: "IDR",
+          confirmed: true,
+        },
+      },
+      {
+        url: "http://backend.local/api/v1/transactions/1",
+        body: {
+          description: "Updated",
+          amount: 2000,
+          currency: "IDR",
+        },
+      },
+    ]);
   });
 });

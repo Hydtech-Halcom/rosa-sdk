@@ -1,8 +1,8 @@
 {
-  "name": "@hydtech/rosa-sdk",
-  "version": "1.2.2",
+  "name": "rosa-sdk",
+  "version": "1.0.0",
   "description": "Zero-dependency ROSA SDK with auto-scan manifest generation",
-  "author": "PT Halcom Padang",
+  "author": "Halcom Padang",
   "license": "MIT",
   "keywords": [
     "rosa",
@@ -17,12 +17,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Risfiatul20/Rosa-SDK.git",
+    "url": "git+https://github.com/Hydtech-Halcom/rosa-sdk.git",
     "directory": "packages/node-sdk"
   },
-  "homepage": "https://github.com/Risfiatul20/Rosa-SDK/tree/main/packages/node-sdk#readme",
+  "homepage": "https://github.com/Hydtech-Halcom/rosa-sdk#readme",
   "bugs": {
-    "url": "https://github.com/Risfiatul20/Rosa-SDK/issues"
+    "url": "https://github.com/Hydtech-Halcom/rosa-sdk/issues"
   },
   "type": "module",
   "sideEffects": false,
@@ -52,7 +52,7 @@
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "bun run typecheck && bun run test && bun run build"
+    "check": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "@types/node": "^22.16.5",

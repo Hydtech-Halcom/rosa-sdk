@@ -19,16 +19,23 @@ DEFAULT_BASE_PATH = "/rosa"
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 50
 JSON_HEADERS = {"content-type": "application/json; charset=utf-8"}
-_ACTION_RESERVED = {"action", "target", "confirmed"}
+_ACTION_RESERVED = {"action", "target"}
 _PATH_PARAM = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}|:([A-Za-z_][A-Za-z0-9_]*)")
 _NO_BODY = object()
 
 
 class RosaError(Exception):
-    def __init__(self, message: str, code: str = "BAD_REQUEST", status: int = 400):
+    def __init__(
+        self,
+        message: str,
+        code: str = "BAD_REQUEST",
+        status: int = 400,
+        upstream_status: int | None = None,
+    ):
         super().__init__(message)
         self.code = code
         self.status = status
+        self.upstream_status = upstream_status
 
     @classmethod
     def bad_request(cls, message: str = "Missing or malformed parameters") -> "RosaError":
@@ -114,18 +121,15 @@ class RosaSDK:
         kwargs.setdefault("app_internal_token", effective.app_internal_token)
         return cls(manifest, **kwargs)
 
+    def _check_discovery(self, params: Mapping[str, Any]) -> None:
+        if params:
+            raise RosaError.bad_request("Field 'table' is required")
+
     def discovery(self) -> dict[str, Any]:
         tables = [
             {"name": table["name"], "description": table["description"]}
             for table in self.manifest["tables"]
         ]
-        result: dict[str, Any] = {
-            "systemName": self.manifest["systemName"],
-            "systemDescription": self.manifest["systemDescription"],
-            "tables": tables,
-        }
-        if "monitoredAssets" in self.manifest:
-            result["monitoredAssets"] = list(self.manifest["monitoredAssets"])
         actions = [
             {
                 "name": action["name"],
@@ -135,9 +139,13 @@ class RosaSDK:
             }
             for action in self.manifest["actions"]
         ]
-        if actions:
-            result["actions"] = actions
-        return result
+        return {
+            "systemName": self.manifest["systemName"],
+            "systemDescription": self.manifest["systemDescription"],
+            "tables": tables,
+            "monitoredAssets": list(self.manifest.get("monitoredAssets", [])),
+            "actions": actions,
+        }
 
     def handle(
         self,
@@ -150,7 +158,8 @@ class RosaSDK:
         try:
             request_method, params = self._prepare_request(method, path, query, headers)
             if request_method == "GET":
-                if not _first(params.get("table")):
+                if not str(_first(params.get("table")) or "").strip():
+                    self._check_discovery(params)
                     return RosaResponse(200, self.discovery())
                 return RosaResponse(200, self._read_table_sync(params))
             payload = self._parse_action_body(body)
@@ -171,7 +180,8 @@ class RosaSDK:
         try:
             request_method, params = self._prepare_request(method, path, query, headers)
             if request_method == "GET":
-                if not _first(params.get("table")):
+                if not str(_first(params.get("table")) or "").strip():
+                    self._check_discovery(params)
                     return RosaResponse(200, self.discovery())
                 return RosaResponse(200, await self._read_table_async(params))
             payload = self._parse_action_body(body)
@@ -212,9 +222,17 @@ class RosaSDK:
         else:
             path = table["path"]
 
-        payload = self._request_sync("GET", path, params=upstream_params)
+        try:
+            payload = self._request_sync("GET", path, params=upstream_params)
+        except RosaError as exc:
+            if entry_id and exc.upstream_status == 422:
+                raise RosaError.not_found("Entry not found") from exc
+            raise
         rows, total = normalize_payload(payload)
-        return _table_response(table, rows, total, page, page_size)
+        if entry_id:
+            rows, total = _single_entry(rows, entry_id)
+            return _table_response(table, rows, total, page, page_size)
+        return _collection_response(table, params, rows, total, page, page_size)
 
     async def _read_table_async(self, params: MutableMapping[str, Any]) -> dict[str, Any]:
         table = self._table(params)
@@ -231,9 +249,17 @@ class RosaSDK:
         else:
             path = table["path"]
 
-        payload = await self._request_async("GET", path, params=upstream_params)
+        try:
+            payload = await self._request_async("GET", path, params=upstream_params)
+        except RosaError as exc:
+            if entry_id and exc.upstream_status == 422:
+                raise RosaError.not_found("Entry not found") from exc
+            raise
         rows, total = normalize_payload(payload)
-        return _table_response(table, rows, total, page, page_size)
+        if entry_id:
+            rows, total = _single_entry(rows, entry_id)
+            return _table_response(table, rows, total, page, page_size)
+        return _collection_response(table, params, rows, total, page, page_size)
 
     def _table(self, params: Mapping[str, Any]) -> dict[str, Any]:
         table_name = str(_first(params.get("table")) or "").strip()
@@ -272,6 +298,9 @@ class RosaSDK:
         scheduled_at = body.get("scheduledAt")
         if scheduled_at is not None and not _valid_scheduled_at(scheduled_at):
             raise RosaError.bad_request("Field 'scheduledAt' must be an ISO 8601 date-time with timezone")
+        data = body.get("data")
+        if data is not None and not isinstance(data, dict):
+            raise RosaError.bad_request("Field 'data' must be a JSON object")
         return body
 
     def _action(self, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -336,9 +365,9 @@ class RosaSDK:
             with httpx.Client(timeout=self.timeout, transport=self._transport) as client:
                 response = client.request(method, url, **kwargs)
         except httpx.TimeoutException as exc:
-            raise RosaError("Backend request timed out", "TIMEOUT", 504) from exc
+            raise RosaError.internal("Backend request timed out") from exc
         except httpx.HTTPError as exc:
-            raise RosaError(f"Backend request failed: {exc}", "CONNECTION_ERROR", 502) from exc
+            raise RosaError.internal("Backend request failed") from exc
         return _decode_upstream(response)
 
     async def _request_async(
@@ -359,9 +388,9 @@ class RosaSDK:
             async with httpx.AsyncClient(timeout=self.timeout, transport=self._async_transport) as client:
                 response = await client.request(method, url, **kwargs)
         except httpx.TimeoutException as exc:
-            raise RosaError("Backend request timed out", "TIMEOUT", 504) from exc
+            raise RosaError.internal("Backend request timed out") from exc
         except httpx.HTTPError as exc:
-            raise RosaError(f"Backend request failed: {exc}", "CONNECTION_ERROR", 502) from exc
+            raise RosaError.internal("Backend request failed") from exc
         return _decode_upstream(response)
 
 
@@ -413,15 +442,51 @@ def _decode_upstream(response: httpx.Response) -> Any:
         except json.JSONDecodeError as exc:
             raise RosaError.internal("Backend returned invalid JSON") from exc
     if response.status_code >= 400:
-        code = _backend_code(response.status_code)
-        message = f"Backend request failed with HTTP {response.status_code}"
+        upstream_status = response.status_code
+        status = 400 if upstream_status == 422 else upstream_status
+        code = _backend_code(upstream_status)
+        message = f"Backend request failed with HTTP {upstream_status}"
         if isinstance(payload, Mapping):
-            if isinstance(payload.get("code"), str):
-                code = payload["code"]
-            if isinstance(payload.get("message"), str):
-                message = payload["message"]
-        raise RosaError(message, code, response.status_code)
+            for key in ("message", "detail"):
+                detail_message = _format_upstream_detail(payload.get(key))
+                if detail_message:
+                    message = detail_message
+                    break
+        raise RosaError(message, code, status, upstream_status) from None
     return payload
+
+
+def _format_upstream_detail(detail: Any) -> str:
+    if isinstance(detail, str):
+        return detail.strip()
+    if isinstance(detail, list):
+        parts: list[str] = []
+        for item in detail:
+            if isinstance(item, Mapping):
+                message = item.get("msg") or item.get("message")
+                if isinstance(message, str) and message.strip():
+                    location = item.get("loc")
+                    if isinstance(location, (list, tuple)) and location:
+                        prefix = ".".join(str(part) for part in location)
+                    elif isinstance(location, str):
+                        prefix = location
+                    else:
+                        prefix = ""
+                    parts.append(f"{prefix}: {message}" if prefix else message)
+                elif item:
+                    parts.append(json.dumps(item, ensure_ascii=False))
+            elif isinstance(item, str) and item.strip():
+                parts.append(item)
+            elif item is not None:
+                parts.append(json.dumps(item, ensure_ascii=False))
+        return "; ".join(parts)
+    if isinstance(detail, Mapping):
+        message = detail.get("msg") or detail.get("message")
+        if isinstance(message, str) and message.strip():
+            return message
+        if detail:
+            return json.dumps(detail, ensure_ascii=False)
+    return ""
 
 
 def _backend_code(status: int) -> str:
@@ -432,7 +497,95 @@ def _backend_code(status: int) -> str:
         404: "NOT_FOUND",
         405: "BAD_REQUEST",
         409: "CONFIRMATION_REQUIRED",
+        422: "BAD_REQUEST",
     }.get(status, "INTERNAL_ERROR")
+
+
+def _single_entry(rows: list[dict[str, Any]], entry_id: str) -> tuple[list[dict[str, Any]], int]:
+    if not rows:
+        raise RosaError.not_found(f"Unknown entry: {entry_id}")
+    matches = [
+        row
+        for row in rows
+        if "id" in row or "code" in row
+    ]
+    matches = [
+        row
+        for row in matches
+        if str(row.get("id")) == entry_id or str(row.get("code")) == entry_id
+    ]
+    if not matches:
+        if len(rows) == 1 and "id" not in rows[0] and "code" not in rows[0]:
+            matches = rows
+        else:
+            raise RosaError.not_found(f"Unknown entry: {entry_id}")
+    if len(matches) > 1:
+        raise RosaError.internal(f"Multiple entries matched id: {entry_id}")
+    return matches, 1
+
+def _collection_response(
+    table: Mapping[str, Any],
+    params: Mapping[str, Any],
+    rows: list[dict[str, Any]],
+    total: int,
+    page: int,
+    page_size: int,
+) -> dict[str, Any]:
+    q_raw = _first(params.get("q"))
+    q = str(q_raw).strip() if q_raw is not None else ""
+    if q:
+        filtered, local_fallback = _filter_query_rows(table, rows, q)
+        if local_fallback:
+            return _table_response(
+                table,
+                filtered,
+                len(filtered),
+                page,
+                page_size,
+                force_page=True,
+            )
+        rows = filtered
+    return _table_response(table, rows, total, page, page_size)
+
+
+def _filter_query_rows(
+    table: Mapping[str, Any],
+    rows: list[dict[str, Any]],
+    q: str,
+) -> tuple[list[dict[str, Any]], bool]:
+    fields = _query_fields(table, rows)
+    if not rows or not fields:
+        return rows, False
+    needle = q.casefold()
+    flags = [_matches_query(row, fields, needle) for row in rows]
+    if all(flags):
+        return rows, False
+    return [row for row, matched in zip(rows, flags) if matched], True
+
+
+def _query_fields(table: Mapping[str, Any], rows: list[dict[str, Any]]) -> list[str]:
+    schema = list(table.get("columns") or [])
+    if not schema:
+        schema = list(dict.fromkeys(key for row in rows for key in row))
+    primary = [field for field in ("name", "code", "location") if field in schema]
+    if primary:
+        return primary
+    string_fields = [
+        field
+        for field in schema
+        if any(isinstance(row.get(field), str) for row in rows)
+    ]
+    if string_fields:
+        return string_fields
+    return [field for field in ("description", "title") if field in schema]
+
+
+def _matches_query(row: Mapping[str, Any], fields: list[str], needle: str) -> bool:
+    for field in fields:
+        value = row.get(field)
+        if isinstance(value, str) and needle in value.casefold():
+            return True
+    return False
 
 
 def _table_response(
@@ -441,10 +594,19 @@ def _table_response(
     total: int,
     page: int,
     page_size: int,
+    *,
+    force_page: bool = False,
 ) -> dict[str, Any]:
+    page_size = min(max(1, page_size), MAX_PAGE_SIZE)
+    source_rows = rows
+    if force_page or len(rows) > page_size:
+        if len(rows) > page_size:
+            total = len(rows)
+        start = (page - 1) * page_size
+        rows = rows[start : start + page_size]
     columns = list(table.get("columns") or [])
     if not columns:
-        columns = list(dict.fromkeys(key for row in rows for key in row.keys()))
+        columns = list(dict.fromkeys(key for row in (source_rows or rows) for key in row.keys()))
     ordered = [{**{column: row[column] for column in columns if column in row}, **row} for row in rows]
     total_pages = 0 if total == 0 else (total + page_size - 1) // page_size
     return {
@@ -475,11 +637,20 @@ def _action_request(action: Mapping[str, Any], payload: Mapping[str, Any]) -> tu
     path = _PATH_PARAM.sub(replace, action["path"])
     if missing:
         raise RosaError.bad_request(f"Missing path parameter: {missing[0]}")
-    upstream_body = {
-        key: value
-        for key, value in payload.items()
-        if key not in _ACTION_RESERVED and key not in consumed
-    }
+    upstream_body: dict[str, Any] = {}
+    nested_data = payload.get("data")
+    if isinstance(nested_data, Mapping):
+        upstream_body.update(
+            {
+                key: value
+                for key, value in nested_data.items()
+                if key not in _ACTION_RESERVED and key not in consumed
+            }
+        )
+    for key, value in payload.items():
+        if key in _ACTION_RESERVED or key == "data" or key in consumed:
+            continue
+        upstream_body[key] = value
     return path, upstream_body
 
 def _resolve_path_value(payload: Mapping[str, Any], key: str) -> tuple[Any, str | None]:

@@ -3,12 +3,12 @@ requires = ["hatchling>=1.24"]
 build-backend = "hatchling.build"
 
 [project]
-name = "hydtech-rosa-sdk"
-version = "0.1.0"
-description = "Zero-touch ROSA AI connector for FastAPI and Flask by PT Halcom Padang"
+name = "rosa-sdk"
+version = "1.0.0"
+description = "Zero-touch ROSA AI connector for FastAPI and Flask by Halcom Padang"
 readme = "README.md"
 license = { file = "LICENSE" }
-authors = [{ name = "PT Halcom Padang" }]
+authors = [{ name = "Halcom Padang" }]
 requires-python = ">=3.9"
 keywords = ["rosa", "rosa-ai", "connector", "sdk", "fastapi", "flask", "halcom"]
 classifiers = [
@@ -34,18 +34,19 @@ dev = [
 ]
 
 [project.scripts]
-rosa-sdk = "hydtech_rosa_sdk.cli:main"
+rosa-sdk = "rosa_sdk.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/Risfiatul20/Rosa-SDK/tree/main/packages/python-sdk#readme"
-Repository = "https://github.com/Risfiatul20/Rosa-SDK"
-Issues = "https://github.com/Risfiatul20/Rosa-SDK/issues"
+Homepage = "https://github.com/Hydtech-Halcom/rosa-sdk"
+Repository = "https://github.com/Hydtech-Halcom/rosa-sdk"
+Issues = "https://github.com/Hydtech-Halcom/rosa-sdk/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/hydtech_rosa_sdk"]
+packages = ["src/rosa_sdk"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "README.md", "LICENSE", "pyproject.toml"]
+only-include = ["src", "README.md", "LICENSE", "pyproject.toml"]
+exclude = [".gitignore", "**/.gitignore"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

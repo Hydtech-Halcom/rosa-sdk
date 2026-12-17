@@ -39,13 +39,12 @@ describe("rosa-sdk init", () => {
     expect(result.files).toEqual(["src/app/rosa/route.ts", "ROSA_SDK.md"]);
     const source = readFileSync(join(root, "src/app/rosa/route.ts"), "utf8");
     expect(source).toContain(
-      'import { createRosaConnector } from "@hydtech/rosa-sdk";',
+      'import { createRosaConnector } from "rosa-sdk";',
     );
-    expect(source).not.toContain("@hydtech/rosa-connector");
     expect(source).toContain("export const { GET, POST } = rosa.fetch();");
     const guide = readFileSync(join(root, "ROSA_SDK.md"), "utf8");
     expect(guide.startsWith("# ROSA SDK Quick Guide")).toBe(true);
-    expect(guide).toContain("@hydtech/rosa-sdk");
+    expect(guide).toContain("rosa-sdk");
     expect(guide).toContain("401");
     expect(guide).toContain("GET /rosa");
     expect(guide).toContain("POST /rosa");
@@ -70,7 +69,7 @@ describe("rosa-sdk init", () => {
     expect(result.files).toEqual(["rosa.ts", "ROSA_SDK.md"]);
     const source = readFileSync(join(root, "rosa.ts"), "utf8");
     expect(source).toContain(
-      'import { createRosaConnector } from "@hydtech/rosa-sdk";',
+      'import { createRosaConnector } from "rosa-sdk";',
     );
     expect(source).toContain("const rosa = createRosaConnector");
   });
@@ -83,7 +82,7 @@ describe("rosa-sdk init", () => {
     expect(result.files).toEqual(["rosa.js", "ROSA_SDK.md"]);
     const source = readFileSync(join(root, "rosa.js"), "utf8");
     expect(source).toContain(
-      'const { createRosaConnector } = require("@hydtech/rosa-sdk");',
+      'const { createRosaConnector } = require("rosa-sdk");',
     );
     expect(source).toContain("module.exports = rosa");
   });
@@ -138,7 +137,7 @@ app.listen(3000);
     expect(result.files).toEqual(["rosa-server.mjs", "ROSA_SDK.md"]);
     const source = readFileSync(join(root, "rosa-server.mjs"), "utf8");
     expect(source).toContain(
-      'import { createRosaConnector } from "@hydtech/rosa-sdk";',
+      'import { createRosaConnector } from "rosa-sdk";',
     );
     expect(source).toContain("createServer(rosa.node())");
     expect(source).toContain("3005");
@@ -193,7 +192,7 @@ app.listen(3000);
       "createRosaConnector",
     );
     expect(readFileSync(join(root, "ROSA_SDK.md"), "utf8")).toContain(
-      "@hydtech/rosa-sdk",
+      "rosa-sdk",
     );
 
     const env = readFileSync(join(root, ".env"), "utf8");

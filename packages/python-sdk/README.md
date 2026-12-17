@@ -1,17 +1,17 @@
-# hydtech-rosa-sdk
+# rosa-sdk
 
-Zero-touch ROSA AI connector for FastAPI and Flask, by PT Halcom Padang.
+Zero-touch ROSA AI connector for FastAPI and Flask, by Halcom Padang.
 
-Wire-compatible with `@hydtech/rosa-sdk` 1.2.2: ROSA reads system context from
+Wire-compatible with `rosa-sdk` 1.0.0: ROSA reads system context from
 `GET /rosa`, reads tables from `GET /rosa?table=...`, and sends actions to
 `POST /rosa`. Requests authenticate with `x-api-key`.
 
 ## Install
 
 ```bash
-pip install hydtech-rosa-sdk
+pip install rosa-sdk
 # optional framework extras
-pip install "hydtech-rosa-sdk[fastapi]" "hydtech-rosa-sdk[flask]"
+pip install "rosa-sdk[fastapi]" "rosa-sdk[flask]"
 ```
 
 ## Quick start
@@ -28,7 +28,7 @@ FastAPI:
 
 ```python
 from fastapi import FastAPI
-from hydtech_rosa_sdk import mount_fastapi
+from rosa_sdk import mount_fastapi
 
 app = FastAPI()
 mount_fastapi(app)
@@ -38,7 +38,7 @@ Flask:
 
 ```python
 from flask import Flask
-from hydtech_rosa_sdk import mount_flask
+from rosa_sdk import mount_flask
 
 app = Flask(__name__)
 mount_flask(app)
@@ -59,7 +59,7 @@ app. `rosa-sdk init` auto-detects `INTERNAL_API_TOKEN`, `API_SECRET_TOKEN`,
 ## Manual connector
 
 ```python
-from hydtech_rosa_sdk import RosaSDK
+from rosa_sdk import RosaSDK
 
 sdk = RosaSDK.from_manifest("rosa.manifest.json")
 result = sdk.handle("GET", "/rosa", {"table": "fleet"}, {"x-api-key": key})

@@ -190,8 +190,8 @@ def patch_entrypoint(path: str | Path, framework: str, app_variable: str = "app"
     if f"{function_name}(" in source:
         return False
 
-    import_line = f"from hydtech_rosa_sdk import {function_name}"
-    if "from hydtech_rosa_sdk import" not in source:
+    import_line = f"from rosa_sdk import {function_name}"
+    if "from rosa_sdk import" not in source:
         source = _insert_after_imports(source, import_line)
 
     call = f"{function_name}({app_variable})"
